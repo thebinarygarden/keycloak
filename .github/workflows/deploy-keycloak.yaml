@@ -1,0 +1,67 @@
+name: Deploy Keycloak to Google Cloud Run
+
+on:
+  push:
+    branches:
+      - main
+
+env:
+  IMAGE: keycloak
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v1
+
+      - name: Setup Google Cloud SDK
+        uses: google-github-actions/setup-gcloud@v1
+        with:
+          project_id: binarygarden
+
+      - name: Authenticate with Google Cloud
+        uses: google-github-actions/auth@v1
+        with:
+          credentials_json: ${{ secrets.CICD_KEY }}
+
+      - name: Authenticate Docker to Google Cloud Artifact Registry
+        run: |
+          gcloud auth configure-docker us-central1-docker.pkg.dev
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v2
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: us-central1-docker.pkg.dev/binarygarden/bg-images/${{ env.IMAGE }}:${{ github.sha }}
+          no-cache: true
+
+      - name: Get database name from secret
+        id: db-name
+        run: |
+          DB_NAME=$(gcloud secrets versions access latest --secret=keycloak-db-name --project=binarygarden)
+          echo "db_name=$DB_NAME" >> $GITHUB_OUTPUT
+
+      - name: Deploy to Google Cloud Run
+        run: |
+          gcloud run deploy keycloak \
+          --image us-central1-docker.pkg.dev/binarygarden/bg-images/${{ env.IMAGE }}:${{ github.sha }} \
+          --port=8080 \
+          --region us-central1 \
+          --allow-unauthenticated \
+          --service-account bg-keycloak@binarygarden.iam.gserviceaccount.com \
+          --set-env-vars="KC_DB=postgres,KC_DB_URL=jdbc:postgresql:///${{ steps.db-name.outputs.db_name }}?socketFactory=com.google.cloud.sql.postgres.SocketFactory&cloudSqlInstance=${{ secrets.CLOUD_SQL_INSTANCE }},KC_HOSTNAME_URL=https://auth.binarygarden.com,KC_TRANSACTION_XA_ENABLED=false" \
+          --set-secrets="KEYCLOAK_ADMIN=keycloak-admin-username:latest,KEYCLOAK_ADMIN_PASSWORD=keycloak-admin-password:latest,KC_DB_USERNAME=keycloak-db-username:latest,KC_DB_PASSWORD=keycloak-db-password:latest" \
+          --add-cloudsql-instances=${{ secrets.CLOUD_SQL_INSTANCE }} \
+          --min-instances=1 \
+          --max-instances=10 \
+          --memory=2Gi \
+          --cpu=2 \
+          --timeout=300 \
+          --cpu-boost

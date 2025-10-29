@@ -1,0 +1,276 @@
+# Keycloak .gitignore
+
+# ============================================================================
+# Operating System Files
+# ============================================================================
+
+# macOS
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+.AppleDouble
+.LSOverride
+
+# Windows
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_vista.db
+Desktop.ini
+$RECYCLE.BIN/
+*.cab
+*.msi
+*.msix
+*.msm
+*.msp
+*.lnk
+
+# Linux
+*~
+.fuse_hidden*
+.directory
+.Trash-*
+.nfs*
+
+# ============================================================================
+# IDE and Editor Files
+# ============================================================================
+
+# IntelliJ IDEA
+.idea/
+*.iml
+*.iws
+*.ipr
+out/
+
+# VS Code
+.vscode/
+*.code-workspace
+
+# Eclipse
+.project
+.classpath
+.settings/
+.metadata/
+*.launch
+
+# NetBeans
+nbproject/
+nbbuild/
+dist/
+nbdist/
+
+# Sublime Text
+*.sublime-project
+*.sublime-workspace
+
+# Vim
+[._]*.s[a-v][a-z]
+[._]*.sw[a-p]
+[._]s[a-rt-v][a-z]
+[._]ss[a-gi-z]
+[._]sw[a-p]
+*.swp
+*.swo
+
+# Emacs
+*~
+\#*\#
+/.emacs.desktop
+/.emacs.desktop.lock
+*.elc
+auto-save-list
+tramp
+.\#*
+
+# ============================================================================
+# Keycloak Distribution Files (Download separately)
+# ============================================================================
+# The Keycloak distribution should be downloaded separately to keep repo clean
+# Download Keycloak 26.4.1 from: https://github.com/keycloak/keycloak/releases
+
+# Core distribution directories
+bin/
+lib/
+version.txt
+
+# Configuration files - use templates instead
+conf/keycloak.conf
+
+# Keep configuration examples and documentation
+!conf/README.md
+!conf/cache-ispn.xml
+!conf/*.example
+!conf/*.template
+
+# ============================================================================
+# Keycloak Runtime Files
+# ============================================================================
+
+# Runtime data directories
+data/
+tmp/
+log/
+logs/
+
+# Cache directories
+.cache/
+cache/
+
+# Temporary files
+*.tmp
+*.temp
+*.log
+*.pid
+
+# H2 Database files (default dev database)
+*.db
+*.mv.db
+*.trace.db
+
+# ============================================================================
+# Keycloak Sensitive Configuration
+# ============================================================================
+
+# Keystores and certificates (keep .example or .template versions)
+*.jks
+*.p12
+*.pfx
+*.pem
+*.key
+*.crt
+*.cer
+!*.example.*
+!*.template.*
+
+# Local configuration overrides (keep base keycloak.conf)
+conf/keycloak.conf.local
+conf/cache-ispn.xml.local
+conf/*-local.*
+conf/*.bak
+conf/*.backup
+
+# Environment-specific configs
+.env
+.env.local
+.env.*.local
+*.env
+
+# Secrets and credentials
+secrets/
+credentials/
+*.secret
+*.password
+
+# ============================================================================
+# Build and Deployment Artifacts
+# ============================================================================
+
+# Maven/Gradle build outputs
+target/
+build/
+*.jar.original
+dependency-reduced-pom.xml
+
+# Node modules (if using any frontend tooling)
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+
+# ============================================================================
+# Docker and Container Files
+# ============================================================================
+
+# Docker volumes and runtime
+docker-compose.override.yml
+.docker/
+
+# ============================================================================
+# Custom Providers (Uncomment if you want to ignore)
+# ============================================================================
+
+# If you want to version control custom providers, keep this commented
+# If providers are built separately, uncomment these:
+# providers/*.jar
+# providers/*.war
+
+# ============================================================================
+# Custom Themes (Uncomment if you want to ignore)
+# ============================================================================
+
+# If you want to version control custom themes, keep this commented
+# If themes are built separately, uncomment:
+# themes/*
+# !themes/.gitkeep
+
+# ============================================================================
+# Backup and Archive Files
+# ============================================================================
+
+*.bak
+*.backup
+*.old
+*.orig
+*.save
+*.tar
+*.tar.gz
+*.tgz
+*.zip
+*.rar
+*.7z
+
+# ============================================================================
+# Testing and Coverage
+# ============================================================================
+
+coverage/
+.nyc_output/
+*.coverage
+htmlcov/
+.pytest_cache/
+.tox/
+
+# ============================================================================
+# Documentation Build Output
+# ============================================================================
+
+docs/_build/
+site/
+.docusaurus/
+
+# ============================================================================
+# Miscellaneous
+# ============================================================================
+
+# Terraform (if using infrastructure as code)
+.terraform/
+*.tfstate
+*.tfstate.backup
+.terraform.lock.hcl
+
+# Ansible
+*.retry
+
+# Version managers
+.nvmrc
+.ruby-version
+.python-version
+.java-version
+
+# Package manager locks (uncomment if not versioning)
+# Brewfile.lock.json
+
+# Shell history
+.bash_history
+.zsh_history
+
+# Local notes and todos
+TODO.local
+NOTES.local
+notes.txt

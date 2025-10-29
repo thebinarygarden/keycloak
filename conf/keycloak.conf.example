@@ -1,0 +1,56 @@
+# Keycloak Configuration Template
+# Copy this file to conf/keycloak.conf and customize for your environment
+# Or use environment variables (recommended for production)
+
+# Database Configuration
+# Supported databases: postgres, mysql, mariadb, mssql, oracle
+db=postgres
+
+# Database credentials - use environment variables for security
+# Set these via: export KC_DB_USERNAME=your_username
+db-username=${KC_DB_USERNAME:keycloak}
+db-password=${KC_DB_PASSWORD:changeme}
+
+# Database connection URL
+# For local development with PostgreSQL:
+db-url=jdbc:postgresql://localhost:5432/keycloak
+
+# For Google Cloud SQL via proxy (connect to localhost after starting cloud_sql_proxy):
+# db-url=jdbc:postgresql://localhost:5432/keycloak
+
+# For direct Cloud SQL connection (not recommended - use proxy instead):
+# db-url=jdbc:postgresql://CLOUD_SQL_IP:5432/keycloak
+
+# Observability
+# Enable health and metrics endpoints for monitoring
+health-enabled=true
+metrics-enabled=true
+
+# HTTP/HTTPS Configuration
+
+# For production, configure HTTPS with certificates:
+# https-certificate-file=${kc.home.dir}/conf/server.crt.pem
+# https-certificate-key-file=${kc.home.dir}/conf/server.key.pem
+
+# Proxy Configuration
+# Set proxy mode if behind a reverse proxy (edge, reencrypt, passthrough)
+# For Cloud Run or similar: proxy=edge
+# proxy=edge
+
+# Disable route attachment to cookies when using load balancer session affinity
+# spi-sticky-session-encoder-infinispan-should-attach-route=false
+
+# Hostname Configuration
+# Set the hostname for the Keycloak server
+# hostname=auth.yourdomain.com
+
+# Hostname strict mode - disable for development
+# hostname-strict=false
+
+# Production Configuration Notes:
+# 1. Always use environment variables for secrets (passwords, keys)
+# 2. Enable HTTPS in production
+# 3. Configure hostname to match your domain
+# 4. Use a production database (not H2)
+# 5. Review and adjust cache settings in cache-ispn.xml
+# 6. Run 'bin/kc.sh build' after configuration changes

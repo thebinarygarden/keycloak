@@ -1,0 +1,28 @@
+# Ignore everything by default
+*
+
+# Include only what we need for custom Keycloak
+!themes/
+!providers/
+
+# Exclude README files from themes
+themes/README.md
+
+# Version control
+.git
+.gitignore
+.github
+
+# Documentation
+*.md
+!themes/**/*.md
+!providers/**/*.md
+
+# macOS
+.DS_Store
+
+# IDE
+.vscode
+.idea
+*.swp
+*.swo
