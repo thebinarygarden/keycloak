@@ -1,0 +1,130 @@
+name: Reusable Keycloak Deploy Workflow
+
+on:
+  workflow_call:
+    inputs:
+      service_name:
+        description: 'Cloud Run service name (e.g., keycloak, keycloak-admin)'
+        required: true
+        type: string
+      image_name:
+        description: 'Docker image name (e.g., keycloak, keycloak-admin)'
+        required: true
+        type: string
+      enable_admin:
+        description: 'Enable admin console in build (true/false)'
+        required: true
+        type: boolean
+      min_instances:
+        description: 'Minimum number of Cloud Run instances'
+        required: true
+        type: number
+      max_instances:
+        description: 'Maximum number of Cloud Run instances'
+        required: true
+        type: number
+      memory:
+        description: 'Memory allocation (e.g., 1Gi, 2Gi)'
+        required: true
+        type: string
+      cpu:
+        description: 'CPU allocation (e.g., 1, 2)'
+        required: true
+        type: number
+      hostname:
+        description: 'KC_HOSTNAME value (optional, for env-vars)'
+        required: false
+        type: string
+      hostname_secret:
+        description: 'KC_HOSTNAME secret name (optional, for secrets)'
+        required: false
+        type: string
+    secrets:
+      CICD_KEY:
+        description: 'GCP service account credentials JSON'
+        required: true
+      CLOUD_SQL_INSTANCE:
+        description: 'Cloud SQL instance connection name'
+        required: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v1
+
+      - name: Setup Google Cloud SDK
+        uses: google-github-actions/setup-gcloud@v1
+        with:
+          project_id: binarygarden
+
+      - name: Authenticate with Google Cloud
+        uses: google-github-actions/auth@v1
+        with:
+          credentials_json: ${{ secrets.CICD_KEY }}
+
+      - name: Authenticate Docker to Google Cloud Artifact Registry
+        run: |
+          gcloud auth configure-docker us-central1-docker.pkg.dev
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v2
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: us-central1-docker.pkg.dev/binarygarden/bg-images/${{ inputs.image_name }}:${{ github.sha }}
+          no-cache: true
+          build-args: |
+            ENABLE_ADMIN=${{ inputs.enable_admin }}
+
+      - name: Get database name from secret
+        id: db-name
+        run: |
+          DB_NAME=$(gcloud secrets versions access latest --secret=keycloak-db-name --project=binarygarden)
+          echo "db_name=$DB_NAME" >> $GITHUB_OUTPUT
+
+      - name: Prepare deployment environment variables
+        id: env-vars
+        run: |
+          ENV_VARS="KC_DB=postgres,KC_DB_URL=jdbc:postgresql:///${{ steps.db-name.outputs.db_name }}?socketFactory=com.google.cloud.sql.postgres.SocketFactory&cloudSqlInstance=${{ secrets.CLOUD_SQL_INSTANCE }},KC_TRANSACTION_XA_ENABLED=false"
+
+          if [ -n "${{ inputs.hostname }}" ]; then
+            ENV_VARS="$ENV_VARS,KC_HOSTNAME=${{ inputs.hostname }}"
+          fi
+
+          echo "env_vars=$ENV_VARS" >> $GITHUB_OUTPUT
+
+      - name: Prepare deployment secrets
+        id: secrets
+        run: |
+          SECRETS="KEYCLOAK_ADMIN=keycloak-admin-username:latest,KEYCLOAK_ADMIN_PASSWORD=keycloak-admin-password:latest,KC_DB_USERNAME=keycloak-db-username:latest,KC_DB_PASSWORD=keycloak-db-password:latest"
+
+          if [ -n "${{ inputs.hostname_secret }}" ]; then
+            SECRETS="$SECRETS,KC_HOSTNAME=${{ inputs.hostname_secret }}:latest"
+          fi
+
+          echo "secrets=$SECRETS" >> $GITHUB_OUTPUT
+
+      - name: Deploy to Google Cloud Run
+        run: |
+          gcloud run deploy ${{ inputs.service_name }} \
+          --image us-central1-docker.pkg.dev/binarygarden/bg-images/${{ inputs.image_name }}:${{ github.sha }} \
+          --port=8080 \
+          --region us-central1 \
+          --allow-unauthenticated \
+          --service-account bg-keycloak@binarygarden.iam.gserviceaccount.com \
+          --set-env-vars="${{ steps.env-vars.outputs.env_vars }}" \
+          --set-secrets="${{ steps.secrets.outputs.secrets }}" \
+          --add-cloudsql-instances=${{ secrets.CLOUD_SQL_INSTANCE }} \
+          --min-instances=${{ inputs.min_instances }} \
+          --max-instances=${{ inputs.max_instances }} \
+          --memory=${{ inputs.memory }} \
+          --cpu=${{ inputs.cpu }} \
+          --timeout=300 \
+          --cpu-boost

@@ -1,5 +1,10 @@
-# Keycloak Production Docker Image
+# Keycloak Docker Image with Configurable Admin Console
 # Extends official Keycloak image with Cloud SQL support
+# Build args:
+#   ENABLE_ADMIN=true  - Build with admin console enabled (default)
+#   ENABLE_ADMIN=false - Build with admin console disabled for production
+
+ARG ENABLE_ADMIN=true
 
 # Stage 1: Download Cloud SQL JDBC dependencies using Maven
 FROM maven:3.9-eclipse-temurin-21-alpine AS maven-deps
@@ -9,6 +14,9 @@ RUN mvn dependency:copy-dependencies -DoutputDirectory=/deps/jars -DincludeScope
 
 # Stage 2: Build Keycloak
 FROM quay.io/keycloak/keycloak:26.4.1 AS builder
+
+# Re-declare build arg for this stage
+ARG ENABLE_ADMIN=true
 
 # Copy custom themes
 COPY themes/ /opt/keycloak/themes/
@@ -23,11 +31,20 @@ WORKDIR /opt/keycloak
 # KC_TRANSACTION_XA_ENABLED=false is CRITICAL for Cloud SQL socket factory to work
 ENV KC_TRANSACTION_XA_ENABLED=false
 
-RUN /opt/keycloak/bin/kc.sh build \
-    --db=postgres \
-    --health-enabled=true \
-    --metrics-enabled=true \
-    --transaction-xa-enabled=false
+RUN if [ "$ENABLE_ADMIN" = "false" ]; then \
+      /opt/keycloak/bin/kc.sh build \
+        --db=postgres \
+        --health-enabled=true \
+        --metrics-enabled=true \
+        --transaction-xa-enabled=false \
+        --features-disabled=admin,admin-api; \
+    else \
+      /opt/keycloak/bin/kc.sh build \
+        --db=postgres \
+        --health-enabled=true \
+        --metrics-enabled=true \
+        --transaction-xa-enabled=false; \
+    fi
 
 # Production stage
 FROM quay.io/keycloak/keycloak:26.4.1
