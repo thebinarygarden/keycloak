@@ -12,8 +12,8 @@ jobs:
       service_name: keycloak
       image_name: keycloak
       enable_admin: false
-      min_instances: 1
-      max_instances: 10
+      min_instances: 0
+      max_instances: 5
       memory: 2Gi
       cpu: 2
       hostname: https://auth.binarygarden.com
