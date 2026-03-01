@@ -4,29 +4,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Keycloak 26.4.1 distribution configured for Google Cloud Run deployment with Cloud SQL PostgreSQL. This is a **pre-built distribution** (not source code) — there is no Maven/Gradle build system for Keycloak itself. The `providers/pom.xml` is only used during Docker build to fetch Cloud SQL JDBC dependencies.
+Keycloak 26.4.1 distribution configured for Google Cloud Run deployment with Cloud SQL PostgreSQL. This is a **pre-built distribution** (not source code) — there is no build system for Keycloak itself.
 
 ## Essential Commands
 
 ### Local Development
 ```bash
-bin/kc.sh start-dev                    # Start with H2 (no DB setup needed)
-bin/kc.sh start-dev --db=postgres      # Start with local PostgreSQL
+bash scripts/generate-certs.sh         # Generate local HTTPS certs (one-time, requires mkcert)
+docker compose up                      # Start with Cloud SQL via proxy (requires .env)
 ```
-Access at http://localhost:8080. In dev mode, theme changes apply immediately (no cache).
+Admin console at https://localhost:8443/admin (login with `admin`/`admin` or values from `.env`). HTTP on port 8080 is still available for health checks.
 
-### Production Build
-```bash
-bin/kc.sh build --db=postgres          # Optimize for production (required before start)
-bin/kc.sh start --optimized            # Start optimized server
-```
-
-### Docker
-```bash
-docker build -t keycloak:local .                              # Build with admin console
-docker build --build-arg ENABLE_ADMIN=false -t keycloak:local . # Build without admin console
-docker run -p 8080:8080 -e KEYCLOAK_ADMIN=admin -e KEYCLOAK_ADMIN_PASSWORD=admin keycloak:local
-```
+`docker-compose.yaml` uses the stock Keycloak image with `start-dev` — it is **not** used in production. The production `Dockerfile` is only used by CI/CD (GitHub Actions). Theme changes apply immediately in dev mode (no cache).
 
 ### Admin CLI
 ```bash
@@ -37,40 +26,41 @@ bin/kcadm.sh get users -r myrealm
 
 ### Health Checks
 ```bash
-curl http://localhost:8080/health          # Overall
-curl http://localhost:8080/health/ready    # Readiness
-curl http://localhost:8080/health/live     # Liveness
-curl http://localhost:8080/metrics         # Prometheus metrics
+curl http://localhost:8080/health/ready
+curl http://localhost:8080/health/live
+curl http://localhost:8080/metrics
 ```
 
 ## Architecture
 
-### Deployment: Two Cloud Run Services
+### Deployment: Single Cloud Run Service
 
-Both services deploy from the same codebase on push to `main` via a **reusable GitHub Actions workflow** (`.github/workflows/deploy-keycloak-reusable.yaml`):
+Deploys on push to `main` via `.github/workflows/deploy-keycloak.yaml`:
 
 | Service | Admin Console | Instances | Resources | Hostname |
 |---------|--------------|-----------|-----------|----------|
-| `keycloak` | Disabled (`ENABLE_ADMIN=false`) | 0–5 | 2 CPU, 2 GB | `auth.binarygarden.com` (hardcoded) |
-| `keycloak-admin` | Enabled (`ENABLE_ADMIN=true`) | 0–1 | 1 CPU, 1 GB | From secret `keycloak-admin-host` |
+| `keycloak` | Disabled at runtime (`KC_FEATURES_DISABLED=admin,admin-api`) | 0–5 | 2 CPU, 2 GB | `auth.binarygarden.com` |
 
-The `ENABLE_ADMIN` Docker build arg controls whether admin/admin-api features are compiled in (see `Dockerfile`).
+Admin access is done locally via `docker compose up` (which runs `start-dev` with full admin console).
 
-### Dockerfile (Multi-stage)
-1. **maven-deps**: Downloads Cloud SQL socket factory + junixsocket native libs via `providers/pom.xml`
-2. **builder**: Copies themes + dependency JARs into providers, runs `kc.sh build`
-3. **production**: Minimal image, starts with `--optimized`
+### Dockerfile (production only, used by CI/CD)
+1. **builder**: Copies themes, runs `kc.sh build --db=postgres`
+2. **production**: Copies built output, starts with `--optimized`
+
+**Note:** `docker-compose.yaml` does **not** use the Dockerfile. It pulls the stock Keycloak image and runs `start-dev` for local admin access.
 
 ### Cloud SQL Connection
-- Connects via Unix socket using `postgres-socket-factory` + junixsocket native libraries
-- JDBC URL includes `?socketFactory=com.google.cloud.sql.postgres.SocketFactory&cloudSqlInstance=...`
-- **CRITICAL**: `KC_TRANSACTION_XA_ENABLED=false` must be set — XA driver strips custom JDBC parameters, breaking the socket factory connection
+- **Production (Cloud Run)**: Connects via Unix socket at `/cloudsql/INSTANCE`. Cloud Run's built-in Cloud SQL integration mounts the socket automatically via `--add-cloudsql-instances`.
+- **Local dev (docker-compose)**: Cloud SQL Auth Proxy sidecar exposes the database on TCP port 5432.
+
+JDBC URLs:
+- Production: `jdbc:postgresql:///DB_NAME?host=/cloudsql/INSTANCE`
+- Local: `jdbc:postgresql://cloud-sql-proxy:5432/DB_NAME`
 
 ### Key Directories
-- **conf/** — `keycloak.conf` (production config with `${ENV_VAR:default}` syntax)
 - **themes/** — Custom UI themes (currently empty; changes apply immediately in dev mode)
-- **providers/** — `pom.xml` for Cloud SQL deps; also where custom provider JARs go
-- **lib/** — 156 MB runtime (Quarkus 3.27.0 + 321 dependency JARs) — do not modify
+- **providers/** — Custom provider JARs go here
+- **lib/** — Runtime (do not modify)
 
 ### Configuration
 Environment variable-based (12-factor). Production secrets via GCP Secret Manager:
@@ -85,11 +75,10 @@ GitHub Secrets for infrastructure: `CICD_KEY` (GCP SA key), `CLOUD_SQL_INSTANCE`
 Create structure in `themes/mytheme/{login,account,email}/`. Reference built-in templates from `lib/lib/main/org.keycloak.keycloak-themes-26.4.1.jar`. Rebuild Docker image for production.
 
 ### Custom Providers
-Place JARs in `providers/`, run `bin/kc.sh build`, restart. Types: authentication, user storage, protocol handlers, event listeners, validators.
+Place JARs in `providers/`, rebuild Docker image. Types: authentication, user storage, protocol handlers, event listeners, validators.
 
 ## Important Notes
 
-- Always run `bin/kc.sh build` after adding providers or changing database config
-- `start-dev` for development; `start --optimized` for production (requires prior `build`)
+- `start-dev` for development (includes admin); `start --optimized` for production (requires prior `build`)
 - The `lib/` directory should not be modified
 - GCP project: `binarygarden`, region: `us-central1`, service account: `bg-keycloak@binarygarden.iam.gserviceaccount.com`
