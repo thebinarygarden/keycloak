@@ -16,7 +16,6 @@ jobs:
       max_instances: 1
       memory: 1Gi
       cpu: 1
-      hostname_secret: keycloak-admin-host
     secrets:
       CICD_KEY: ${{ secrets.CICD_KEY }}
       CLOUD_SQL_INSTANCE: ${{ secrets.CLOUD_SQL_INSTANCE }}
