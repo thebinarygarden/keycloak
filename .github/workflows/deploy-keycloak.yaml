@@ -57,7 +57,7 @@ jobs:
             --region ${{ env.REGION }} \
             --allow-unauthenticated \
             --service-account bg-keycloak@${{ env.PROJECT_ID }}.iam.gserviceaccount.com \
-            --set-env-vars="^;^KC_DB=postgres;KC_DB_URL=jdbc:postgresql:///${{ steps.db-name.outputs.db_name }}?host=/cloudsql/${{ secrets.CLOUD_SQL_INSTANCE }};KC_HOSTNAME=https://auth.binarygarden.com;KC_FEATURES_DISABLED=admin,admin-api;KC_PROXY_HEADERS=xforwarded;KC_HTTP_ENABLED=true;KC_HOSTNAME_STRICT=false;KC_TRANSACTION_XA_ENABLED=false" \
+            --set-env-vars="^;^KC_DB_URL=jdbc:postgresql:///${{ steps.db-name.outputs.db_name }}?host=/cloudsql/${{ secrets.CLOUD_SQL_INSTANCE }};KC_HOSTNAME=https://auth.binarygarden.com;KC_PROXY_HEADERS=xforwarded;KC_HTTP_ENABLED=true;KC_HOSTNAME_STRICT=false" \
             --set-secrets="KEYCLOAK_ADMIN=keycloak-admin-username:latest,KEYCLOAK_ADMIN_PASSWORD=keycloak-admin-password:latest,KC_DB_USERNAME=keycloak-db-username:latest,KC_DB_PASSWORD=keycloak-db-password:latest" \
             --add-cloudsql-instances=${{ secrets.CLOUD_SQL_INSTANCE }} \
             --min-instances=0 \
