@@ -1,6 +1,7 @@
 *
 !themes/
 !Dockerfile
+!providers/
 .git
 .github
 *.md
