@@ -4,231 +4,81 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-This is a **Keycloak 26.4.1 distribution** configured for Google Cloud Run deployment with Cloud SQL PostgreSQL backend. It's a pre-compiled Keycloak installation (not source code) with infrastructure-as-code for automated CI/CD deployment.
+Keycloak 26.4.1 distribution configured for Google Cloud Run deployment with Cloud SQL PostgreSQL. This is a **pre-built distribution** (not source code) — there is no build system for Keycloak itself.
 
 ## Essential Commands
 
-### Development Mode (Local)
+### Local Development
 ```bash
-# Start Keycloak in development mode (hot-reload enabled, H2 database by default)
-bin/kc.sh start-dev
-
-# Start with PostgreSQL (requires database running)
-export KC_DB=postgres
-export KC_DB_USERNAME=keycloak
-export KC_DB_PASSWORD=yourpassword
-export KC_DB_URL_DATABASE=keycloak
-bin/kc.sh start-dev
+bash scripts/generate-certs.sh         # Generate local HTTPS certs (one-time, requires mkcert)
+docker compose up                      # Start with Cloud SQL via proxy (requires .env)
 ```
+Admin console at https://localhost:8443/admin (login with `admin`/`admin` or values from `.env`). HTTP on port 8080 is still available for health checks.
 
-Access: http://localhost:8080
+`docker-compose.yaml` uses the stock Keycloak image with `start-dev` — it is **not** used in production. The production `Dockerfile` is only used by CI/CD (GitHub Actions). Theme changes apply immediately in dev mode (no cache).
 
-### Production Mode
+### Admin CLI
 ```bash
-# Build/optimize the server (required before production start)
-bin/kc.sh build
-
-# Build with specific database driver
-bin/kc.sh build --db=postgres
-
-# Start optimized server
-bin/kc.sh start --optimized
-```
-
-### Administration CLI
-```bash
-# Configure admin CLI
 bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user admin
-
-# Example: Create a realm
 bin/kcadm.sh create realms -s realm=myrealm -s enabled=true
-
-# Example: List users
 bin/kcadm.sh get users -r myrealm
-```
-
-### Docker Operations
-```bash
-# Build production image
-docker build -t keycloak:local .
-
-# Run container locally
-docker run -p 8080:8080 \
-  -e KEYCLOAK_ADMIN=admin \
-  -e KEYCLOAK_ADMIN_PASSWORD=admin \
-  -e KC_DB_URL_DATABASE=keycloak \
-  -e KC_DB_USERNAME=keycloak \
-  -e KC_DB_PASSWORD=password \
-  keycloak:local
 ```
 
 ### Health Checks
 ```bash
-# Overall health
-curl http://localhost:8080/health
-
-# Readiness probe
 curl http://localhost:8080/health/ready
-
-# Liveness probe
 curl http://localhost:8080/health/live
-
-# Metrics (Prometheus format)
 curl http://localhost:8080/metrics
 ```
 
 ## Architecture
 
-### Directory Structure
-- **bin/** - Executable scripts (kc.sh, kcadm.sh, kcreg.sh) and admin CLI JAR
-- **lib/** - Keycloak runtime (156 MB): Quarkus framework, 321 dependency JARs, pre-compiled bytecode
-- **conf/** - Configuration files: keycloak.conf (production), cache-ispn.xml, truststores/
-- **themes/** - Custom UI themes directory (empty, ready for customization)
-- **providers/** - Custom provider JARs directory (empty, ready for extensions)
+### Deployment: Single Cloud Run Service
 
-### Technology Stack
-- **Keycloak 26.4.1** - Identity and Access Management platform
-- **Quarkus 3.27.0** - Java application framework (fast startup, low memory)
-- **PostgreSQL** - Primary database (Cloud SQL in production)
-- **Infinispan** - Distributed caching
-- **Docker** - Containerization
-- **Google Cloud Run** - Serverless production deployment
-- **GitHub Actions** - CI/CD automation
+Deploys on push to `main` via `.github/workflows/deploy-keycloak.yaml`:
 
-### Configuration Model
-Environment variable-based configuration (12-factor app):
-- Main config: `conf/keycloak.conf` with `${ENV_VAR:default}` syntax
-- Database connection via environment variables
-- Secrets managed through GCP Secret Manager (production)
-- Local development uses `.env` file (not tracked in git)
+| Service | Admin Console | Instances | Resources | Hostname |
+|---------|--------------|-----------|-----------|----------|
+| `keycloak` | Disabled at runtime (`KC_FEATURES_DISABLED=admin,admin-api`) | 0–5 | 2 CPU, 2 GB | `auth.binarygarden.com` |
 
-### Deployment Architecture
-```
-GitHub Push to main
-    ↓
-GitHub Actions Workflow
-    ↓
-Multi-stage Docker Build
-  1. Download Cloud SQL socket factory + dependencies (Maven)
-  2. Copy themes/ and socket factory JARs to providers/
-  3. Run kc.sh build with --transaction-xa-enabled=false
-  4. Create production image
-    ↓
-Push to Google Artifact Registry
-    ↓
-Deploy to Cloud Run
-  - Auto-scaling: 1-10 instances
-  - 2 vCPU, 2GB memory per instance
-  - Connected to Cloud SQL PostgreSQL via Unix socket (Google's recommended method)
-  - Database connection: postgres-socket-factory with junixsocket native libraries
-  - Health checks enabled
-```
+Admin access is done locally via `docker compose up` (which runs `start-dev` with full admin console).
 
-## Customization and Extensions
+### Dockerfile (production only, used by CI/CD)
+1. **builder**: Copies themes, runs `kc.sh build --db=postgres`
+2. **production**: Copies built output, starts with `--optimized`
 
-### Adding Custom Themes
-1. Create theme directory structure in `themes/`:
-   ```
-   themes/
-   └── mytheme/
-       ├── login/
-       ├── account/
-       └── email/
-   ```
-2. Reference built-in templates from: `lib/lib/main/org.keycloak.keycloak-themes-26.4.1.jar`
-3. In development mode, changes apply immediately (no cache)
-4. In production, rebuild Docker image to include themes
+**Note:** `docker-compose.yaml` does **not** use the Dockerfile. It pulls the stock Keycloak image and runs `start-dev` for local admin access.
 
-### Adding Custom Providers
-1. Place provider JAR files in `providers/` directory
-2. Run `bin/kc.sh build` to integrate them
-3. Restart Keycloak
-4. For Docker deployment, rebuild image to include providers
+### Cloud SQL Connection
+- **Production (Cloud Run)**: Connects via Unix socket at `/cloudsql/INSTANCE`. Cloud Run's built-in Cloud SQL integration mounts the socket automatically via `--add-cloudsql-instances`.
+- **Local dev (docker-compose)**: Cloud SQL Auth Proxy sidecar exposes the database on TCP port 5432.
 
-Types of custom providers:
-- Authentication providers
-- User storage providers (LDAP, custom databases)
-- Protocol handlers
-- Event listeners
-- Custom validators
+JDBC URLs:
+- Production: `jdbc:postgresql:///DB_NAME?host=/cloudsql/INSTANCE`
+- Local: `jdbc:postgresql://cloud-sql-proxy:5432/DB_NAME`
 
-## CI/CD Pipeline
+### Key Directories
+- **themes/** — Custom UI themes (currently empty; changes apply immediately in dev mode)
+- **providers/** — Custom provider JARs go here
+- **lib/** — Runtime (do not modify)
 
-### GitHub Actions Workflow
-**File:** `.github/workflows/deploy-keycloak.yaml`
-
-**Trigger:** Automatic on push to `main` branch
-
-**Required GitHub Secrets:**
-- `CICD_KEY` - GCP service account JSON key
-- `CLOUD_SQL_INSTANCE` - Format: `project:region:instance-name`
-
-**Deployment Configuration:**
-- Project: `binarygarden`
-- Service: `keycloak`
-- Region: `us-central1`
-- Image: `us-central1-docker.pkg.dev/binarygarden/bg-images/keycloak:${SHA}`
-- Service Account: `bg-keycloak@binarygarden.iam.gserviceaccount.com`
-
-**Environment Variables (Production):**
-Set via GCP Secret Manager:
+### Configuration
+Environment variable-based (12-factor). Production secrets via GCP Secret Manager:
 - `KEYCLOAK_ADMIN` / `KEYCLOAK_ADMIN_PASSWORD`
-- `KC_DB_USERNAME` / `KC_DB_PASSWORD`
-- `KC_DB_URL_DATABASE`
+- `KC_DB_USERNAME` / `KC_DB_PASSWORD` / `KC_DB_URL_DATABASE`
 
-Hardcoded in deployment:
-- `KC_DB=postgres`
-- `KC_HEALTH_ENABLED=true`
-- `KC_METRICS_ENABLED=true`
-- `KC_HTTP_ENABLED=true`
-- `KC_HOSTNAME_STRICT=false`
-- `KC_PROXY=edge` (Cloud Run requires this)
+GitHub Secrets for infrastructure: `CICD_KEY` (GCP SA key), `CLOUD_SQL_INSTANCE`
 
-## Key Configuration Files
+## Customization
 
-### conf/keycloak.conf
-Production configuration with environment variable substitution. Key settings:
-- Database connection (PostgreSQL via Google Cloud SQL socket factory)
-- Connects to Cloud SQL via Unix domain socket automatically
-- Health and metrics endpoints enabled
-- Proxy mode for Cloud Run
-- Optional HTTPS certificate configuration
+### Themes
+Create structure in `themes/mytheme/{login,account,email}/`. Reference built-in templates from `lib/lib/main/org.keycloak.keycloak-themes-26.4.1.jar`. Rebuild Docker image for production.
 
-### conf/keycloak.conf.example
-Comprehensive reference documentation for all configuration options including:
-- Multiple database types (PostgreSQL, MySQL, MariaDB, MSSQL, Oracle)
-- Cloud SQL socket factory configuration for production
-- Hostname and HTTPS setup
-- Production best practices
-
-### Dockerfile
-Multi-stage build:
-1. **Builder stage:** Copies themes/providers, runs `kc.sh build` for optimization
-2. **Production stage:** Minimal image with optimized Keycloak, starts with `--optimized` flag
-
-## Database Support
-
-Pre-compiled drivers included for:
-- PostgreSQL (configured by default)
-- MySQL
-- MariaDB
-- Microsoft SQL Server
-- Oracle
-
-Switch database by setting `KC_DB` environment variable and rebuilding with `bin/kc.sh build --db=<type>`.
+### Custom Providers
+Place JARs in `providers/`, rebuild Docker image. Types: authentication, user storage, protocol handlers, event listeners, validators.
 
 ## Important Notes
 
-- This is a **pre-built distribution**, not source code. No Maven/Gradle build system.
-- Always run `bin/kc.sh build` after adding providers or changing database drivers
-- Use `start-dev` for development (hot-reload, less optimization)
-- Use `start --optimized` for production (requires prior build, faster startup)
-- In development mode, themes are not cached and changes apply immediately
-- The `lib/` directory (156 MB) contains all runtime dependencies and should not be modified
-- Health endpoints at `/health`, `/health/ready`, `/health/live` are used by Cloud Run for traffic management
-
-### Cloud SQL Connection Notes
-- **CRITICAL**: `KC_TRANSACTION_XA_ENABLED=false` must be set for Cloud SQL socket factory to work
-- Without this setting, XA driver strips custom JDBC parameters and connection fails
-- The socket factory connects via Unix socket at `/cloudsql/PROJECT:REGION:INSTANCE`
-- junixsocket native libraries are included in the providers/ directory for Unix socket support
+- `start-dev` for development (includes admin); `start --optimized` for production (requires prior `build`)
+- The `lib/` directory should not be modified
+- GCP project: `binarygarden`, region: `us-central1`, service account: `bg-keycloak@binarygarden.iam.gserviceaccount.com`

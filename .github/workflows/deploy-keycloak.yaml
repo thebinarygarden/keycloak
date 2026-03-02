@@ -5,18 +5,64 @@ on:
     branches:
       - main
 
+env:
+  PROJECT_ID: binarygarden
+  REGION: us-central1
+  SERVICE: keycloak
+  IMAGE: us-central1-docker.pkg.dev/binarygarden/bg-images/keycloak
+
 jobs:
   deploy:
-    uses: ./.github/workflows/deploy-keycloak-reusable.yaml
-    with:
-      service_name: keycloak
-      image_name: keycloak
-      enable_admin: false
-      min_instances: 0
-      max_instances: 5
-      memory: 2Gi
-      cpu: 2
-      hostname: https://auth.binarygarden.com
-    secrets:
-      CICD_KEY: ${{ secrets.CICD_KEY }}
-      CLOUD_SQL_INSTANCE: ${{ secrets.CLOUD_SQL_INSTANCE }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Authenticate with Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.CICD_KEY }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ env.PROJECT_ID }}
+
+      - name: Authenticate Docker to Artifact Registry
+        run: gcloud auth configure-docker ${{ env.REGION }}-docker.pkg.dev
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          no-cache: true
+
+      - name: Get database name from secret
+        id: db-name
+        run: |
+          DB_NAME=$(gcloud secrets versions access latest --secret=keycloak-db-name --project=${{ env.PROJECT_ID }})
+          echo "db_name=$DB_NAME" >> $GITHUB_OUTPUT
+
+      - name: Deploy to Cloud Run
+        run: |
+          gcloud run deploy ${{ env.SERVICE }} \
+            --image ${{ env.IMAGE }}:${{ github.sha }} \
+            --port=8080 \
+            --region ${{ env.REGION }} \
+            --allow-unauthenticated \
+            --service-account bg-keycloak@${{ env.PROJECT_ID }}.iam.gserviceaccount.com \
+            --set-env-vars="KC_DB=postgres,KC_DB_URL=jdbc:postgresql:///${{ steps.db-name.outputs.db_name }}?host=/cloudsql/${{ secrets.CLOUD_SQL_INSTANCE }},KC_HOSTNAME=https://auth.binarygarden.com,KC_FEATURES_DISABLED=admin\,admin-api,KC_PROXY_HEADERS=xforwarded,KC_HTTP_ENABLED=true,KC_HOSTNAME_STRICT=false" \
+            --set-secrets="KEYCLOAK_ADMIN=keycloak-admin-username:latest,KEYCLOAK_ADMIN_PASSWORD=keycloak-admin-password:latest,KC_DB_USERNAME=keycloak-db-username:latest,KC_DB_PASSWORD=keycloak-db-password:latest" \
+            --add-cloudsql-instances=${{ secrets.CLOUD_SQL_INSTANCE }} \
+            --min-instances=0 \
+            --max-instances=5 \
+            --memory=2Gi \
+            --cpu=2 \
+            --timeout=300 \
+            --cpu-boost

@@ -1,0 +1,36 @@
+services:
+  cloud-sql-proxy:
+    image: gcr.io/cloud-sql-connectors/cloud-sql-proxy:2
+    command:
+      - ${CLOUD_SQL_INSTANCE}
+      - --port=5432
+      - --address=0.0.0.0
+    ports:
+      - "5432:5432"
+    volumes:
+      - ${GOOGLE_APPLICATION_CREDENTIALS:-~/.config/gcloud/application_default_credentials.json}:/credentials.json:ro
+    environment:
+      - GOOGLE_APPLICATION_CREDENTIALS=/credentials.json
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4.1
+    ports:
+      - "8080:8080"
+      - "8443:8443"
+    volumes:
+      - ./certs:/etc/keycloak/certs:ro
+    environment:
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://cloud-sql-proxy:5432/${KC_DB_URL_DATABASE:-keycloak}
+      KC_DB_USERNAME: ${KC_DB_USERNAME}
+      KC_DB_PASSWORD: ${KC_DB_PASSWORD}
+      KC_HTTP_ENABLED: "true"
+      KC_HOSTNAME_STRICT: "false"
+      KC_HEALTH_ENABLED: "true"
+      KC_HTTPS_CERTIFICATE_FILE: /etc/keycloak/certs/localhost.pem
+      KC_HTTPS_CERTIFICATE_KEY_FILE: /etc/keycloak/certs/localhost-key.pem
+    depends_on:
+      - cloud-sql-proxy
+    command: ["start-dev"]
