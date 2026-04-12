@@ -39,15 +39,16 @@ Deploys on push to `main` via `.github/workflows/deploy-keycloak.yaml`:
 
 | Service | Admin Console | Instances | Resources | Hostname |
 |---------|--------------|-----------|-----------|----------|
-| `keycloak` | Disabled at runtime (`KC_FEATURES_DISABLED=admin,admin-api`) | 0–5 | 2 CPU, 2 GB | `auth.binarygarden.com` |
+| `keycloak` | Disabled at **build time** via `Dockerfile` (`kc.sh build --features-disabled=admin,admin-api,impersonation,device-flow,ciba`). Cannot be re-enabled at runtime under `start --optimized`. | 0–5 | 2 CPU, 2 GB | `auth.binarygarden.com` |
 
 Admin access is done locally via `docker compose up` (which runs `start-dev` with full admin console).
 
 ### Dockerfile (production only, used by CI/CD)
-1. **builder**: Copies themes, runs `kc.sh build --db=postgres`
-2. **production**: Copies built output, starts with `--optimized`
+1. **maven-deps** (stage 1): Uses `maven:3.9-eclipse-temurin-21-alpine` to resolve Cloud SQL JDBC driver dependencies from `providers/pom.xml` into `/deps/jars/`.
+2. **builder** (stage 2): Copies themes and resolved JDBC jars into the Keycloak provider directory, then runs `kc.sh build` with features disabled (`admin,admin-api,impersonation,device-flow,ciba`) and cache locked to `local`. Bakes the optimized distribution.
+3. **production** (stage 3): Copies built output and runs `start --optimized`.
 
-**Note:** `docker-compose.yaml` does **not** use the Dockerfile. It pulls the stock Keycloak image and runs `start-dev` for local admin access.
+**Note:** `docker-compose.yaml` does **not** use the Dockerfile. It pulls the stock Keycloak image and runs `start-dev` for local admin access against the **production** Cloud SQL database via the Cloud SQL Auth Proxy sidecar. Local admin changes write directly to prod. This is the intended management workflow — the production image has the admin console compiled out.
 
 ### Cloud SQL Connection
 - **Production (Cloud Run)**: Connects via Unix socket at `/cloudsql/INSTANCE`. Cloud Run's built-in Cloud SQL integration mounts the socket automatically via `--add-cloudsql-instances`.
@@ -63,8 +64,15 @@ JDBC URLs:
 - **lib/** — Runtime (do not modify)
 
 ### Configuration
-Environment variable-based (12-factor). Production secrets via GCP Secret Manager:
-- `KEYCLOAK_ADMIN` / `KEYCLOAK_ADMIN_PASSWORD`
+Environment variable-based (12-factor). Production env vars set by the deploy workflow:
+- `KC_DB_URL`, `KC_HOSTNAME`, `KC_PROXY_HEADERS`, `KC_HTTP_ENABLED`, `KC_HOSTNAME_STRICT`
+- `KC_CACHE=local`, `KC_LOG_CONSOLE_OUTPUT=json`, `KC_LOG_LEVEL=INFO`
+- `KC_HTTP_POOL_MAX_THREADS=50`, `KC_HTTP_MAX_QUEUED_REQUESTS=200`
+- `KC_DB_POOL_INITIAL_SIZE=2`, `KC_DB_POOL_MIN_SIZE=2`, `KC_DB_POOL_MAX_SIZE=20`
+- `KC_HTTP_ACCESS_LOG_ENABLED=true`
+
+Production secrets via GCP Secret Manager:
+- `KC_BOOTSTRAP_ADMIN_USERNAME` / `KC_BOOTSTRAP_ADMIN_PASSWORD` (bootstrap only — no-op if admin exists)
 - `KC_DB_USERNAME` / `KC_DB_PASSWORD` / `KC_DB_URL_DATABASE`
 
 GitHub Secrets for infrastructure: `CICD_KEY` (GCP SA key), `CLOUD_SQL_INSTANCE`
@@ -75,7 +83,7 @@ GitHub Secrets for infrastructure: `CICD_KEY` (GCP SA key), `CLOUD_SQL_INSTANCE`
 Create structure in `themes/mytheme/{login,account,email}/`. Reference built-in templates from `lib/lib/main/org.keycloak.keycloak-themes-26.4.1.jar`. Rebuild Docker image for production.
 
 ### Custom Providers
-Place JARs in `providers/`, rebuild Docker image. Types: authentication, user storage, protocol handlers, event listeners, validators.
+Place JARs in `providers/`, rebuild Docker image. For dependencies sourced via Maven (e.g., JDBC drivers), add them to `providers/pom.xml`; stage 1 resolves them. For hand-built JARs, drop them directly into `providers/`. Types: authentication, user storage, protocol handlers, event listeners, validators.
 
 ## Important Notes
 
