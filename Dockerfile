@@ -12,10 +12,11 @@ WORKDIR /opt/keycloak
 ENV KC_TRANSACTION_XA_ENABLED=false
 RUN /opt/keycloak/bin/kc.sh build \
     --db=postgres \
+    --cache=local \
     --health-enabled=true \
     --metrics-enabled=true \
     --transaction-xa-enabled=false \
-    --features-disabled=admin,admin-api
+    --features-disabled=admin,admin-api,impersonation,device-flow,ciba
 
 # Stage 3: Production
 FROM quay.io/keycloak/keycloak:26.4.1

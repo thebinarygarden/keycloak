@@ -5,6 +5,14 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-keycloak-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   PROJECT_ID: binarygarden
   REGION: us-central1
@@ -41,7 +49,8 @@ jobs:
           context: .
           push: true
           tags: ${{ env.IMAGE }}:${{ github.sha }}
-          no-cache: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
       - name: Get database name from secret
         id: db-name
@@ -57,8 +66,8 @@ jobs:
             --region ${{ env.REGION }} \
             --allow-unauthenticated \
             --service-account bg-keycloak@${{ env.PROJECT_ID }}.iam.gserviceaccount.com \
-            --set-env-vars="^;^KC_DB_URL=jdbc:postgresql:///${{ steps.db-name.outputs.db_name }}?socketFactory=com.google.cloud.sql.postgres.SocketFactory&cloudSqlInstance=${{ secrets.CLOUD_SQL_INSTANCE }};KC_HOSTNAME=https://auth.binarygarden.com;KC_PROXY_HEADERS=xforwarded;KC_HTTP_ENABLED=true;KC_HOSTNAME_STRICT=false" \
-            --set-secrets="KEYCLOAK_ADMIN=keycloak-admin-username:latest,KEYCLOAK_ADMIN_PASSWORD=keycloak-admin-password:latest,KC_DB_USERNAME=keycloak-db-username:latest,KC_DB_PASSWORD=keycloak-db-password:latest" \
+            --set-env-vars="^;^KC_DB_URL=jdbc:postgresql:///${{ steps.db-name.outputs.db_name }}?socketFactory=com.google.cloud.sql.postgres.SocketFactory&cloudSqlInstance=${{ secrets.CLOUD_SQL_INSTANCE }};KC_HOSTNAME=https://auth.binarygarden.com;KC_PROXY_HEADERS=xforwarded;KC_HTTP_ENABLED=true;KC_HOSTNAME_STRICT=false;KC_CACHE=local;KC_LOG_CONSOLE_OUTPUT=json;KC_LOG_LEVEL=INFO;KC_HTTP_POOL_MAX_THREADS=50;KC_HTTP_MAX_QUEUED_REQUESTS=200;KC_DB_POOL_INITIAL_SIZE=2;KC_DB_POOL_MIN_SIZE=2;KC_DB_POOL_MAX_SIZE=20;KC_HTTP_ACCESS_LOG_ENABLED=true" \
+            --set-secrets="KC_BOOTSTRAP_ADMIN_USERNAME=keycloak-admin-username:latest,KC_BOOTSTRAP_ADMIN_PASSWORD=keycloak-admin-password:latest,KC_DB_USERNAME=keycloak-db-username:latest,KC_DB_PASSWORD=keycloak-db-password:latest" \
             --add-cloudsql-instances=${{ secrets.CLOUD_SQL_INSTANCE }} \
             --min-instances=0 \
             --max-instances=5 \
