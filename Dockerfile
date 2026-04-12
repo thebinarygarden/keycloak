@@ -10,9 +10,9 @@ COPY themes/ /opt/keycloak/themes/
 COPY --from=maven-deps /deps/jars/*.jar /opt/keycloak/providers/
 WORKDIR /opt/keycloak
 ENV KC_TRANSACTION_XA_ENABLED=false
+ENV KC_CACHE=local
 RUN /opt/keycloak/bin/kc.sh build \
     --db=postgres \
-    --cache=local \
     --health-enabled=true \
     --metrics-enabled=true \
     --transaction-xa-enabled=false \
