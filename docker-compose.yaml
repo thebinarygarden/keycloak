@@ -1,3 +1,9 @@
+# Admin console: open https://localhost:8443/admin in Chrome only.
+# Keycloak's default HSTS header (max-age=31536000) tells the browser to
+# force-upgrade ALL http://localhost URLs to https for one year. This breaks
+# OAuth loopback flows (gcloud auth, Claude Code /login, etc.) in that browser.
+# Isolate it to Chrome so Safari stays clean.
+
 services:
   cloud-sql-proxy:
     image: gcr.io/cloud-sql-connectors/cloud-sql-proxy:2

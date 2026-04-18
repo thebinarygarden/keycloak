@@ -15,6 +15,8 @@ docker compose up                      # Start with Cloud SQL via proxy (require
 ```
 Admin console at https://localhost:8443/admin (login with `admin`/`admin` or values from `.env`). HTTP on port 8080 is still available for health checks.
 
+**HSTS warning:** Open the admin console in **Chrome only**. Keycloak's default HSTS header (`max-age=31536000`) tells the browser to force-upgrade all `http://localhost` URLs to HTTPS for one year. This breaks OAuth loopback flows (`gcloud auth`, Claude Code `/login`, etc.) in whichever browser visits the admin console. Isolating it to Chrome keeps Safari clean. See [keycloak/keycloak#32366](https://github.com/keycloak/keycloak/issues/32366).
+
 `docker-compose.yaml` uses the stock Keycloak image with `start-dev` — it is **not** used in production. The production `Dockerfile` is only used by CI/CD (GitHub Actions). Theme changes apply immediately in dev mode (no cache).
 
 ### Admin CLI

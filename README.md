@@ -25,6 +25,11 @@ docker compose up
 
 Admin console at https://localhost:8443/admin — log in with `admin`/`admin` (or the values set in `.env` via `KEYCLOAK_ADMIN` / `KEYCLOAK_ADMIN_PASSWORD`). HTTP is still available on port 8080 for health checks.
 
+> **USE GOOGLE CHROME BROWSER** 
+> 
+> **HSTS warning:** Keycloak sends a `Strict-Transport-Security: max-age=31536000` header by default. Because HSTS is scoped to the hostname (not the port), visiting `https://localhost:8443` poisons the browser's HSTS cache for ALL `http://localhost:*` URLs for a full year — breaking `gcloud auth login`, Claude Code `/login`, and any other OAuth loopback flow. 
+
+
 > **Note:** `docker-compose.yaml` uses the stock Keycloak image with `start-dev`. The production `Dockerfile` is only used by CI/CD (GitHub Actions).
 
 ## Deployment
